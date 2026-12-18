@@ -398,8 +398,10 @@ const g=S.garages[lgT]||(S.garages[lgT]={name:(gData().find(x=>x.k===lgT)||{}).n
 g.logo=c.toDataURL("image/png");save();rGar()};im.src=rd.result};rd.readAsDataURL(f)};
 /* ================= MONÉTISATION : CONFIGURATION (à renseigner) ================= */
 const CFG={
-adsClient:"",   // ex. "ca-pub-1234567890123456" (vide = aucune pub)
-adSlot:"",      // ex. "1234567890"
+supaUrl:"https://cinhylsslolitfsqcvfu.supabase.co",
+supaKey:"sb_publishable_y-etMtjA3Ves9aQCqt-cnw_BTPls3Jf",     // clé "anon" / publishable (Supabase > Project Settings > API). JAMAIS la service_role.
+adsClient:"ca-pub-5765823818117702",   // ex. "ca-pub-1234567890123456" (vide = aucune pub)
+adSlot:"5765823818117702",      // ex. "1234567890"
 premiumUrl:"",  // lien de paiement de l’abonnement (Stripe, Paddle, Lemon Squeezy…)
 licenseUrl:"",  // POST {code} -> {"ok":true}  (vérification de licence, côté serveur)
 syncUrl:"",     // PUT/GET {syncUrl}?k=CODE  (sauvegarde JSON, côté serveur)
@@ -411,6 +413,8 @@ partners:[      // ex. {id:"g1",name:"Garage Central",city:"Tunis",phone:"+21620
 ]};
 const safe=u=>/^(https?:|mailto:|tel:)/i.test(u||"")?u:"#";
 const prem=()=>!!(S.prem&&S.prem.code);
+const supaOn=()=>!!(CFG.supaUrl&&CFG.supaKey);
+async function rpc(fn,args){const r=await fetch(CFG.supaUrl.replace(/\/$/,"")+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"Content-Type":"application/json",apikey:CFG.supaKey,Authorization:"Bearer "+CFG.supaKey},body:JSON.stringify(args)});if(!r.ok)throw new Error(r.status);const tx=await r.text();return tx?JSON.parse(tx):null}
 let photo="",photoErr=false;
 
 Object.assign(D,{
@@ -514,7 +518,7 @@ function rDir(){const P=CFG.partners.slice().sort((a,b)=>(b.sponsored?1:0)-(a.sp
 $("dir").innerHTML='<div class="card"><b>'+t("dirT")+'</b></div>'+(P.length?P.map(g=>'<div class="card'+(g.sponsored?" sp":"")+'"><div class="gc">'+(g.logo?'<img class="logo" src="'+esc(safe(g.logo))+'" alt="" loading="lazy">':'<div class="logo ph">'+esc((g.name||"?").charAt(0).toUpperCase())+'</div>')+'<div style="flex:1"><b>'+esc(g.name)+'</b>'+(g.sponsored?'<span class="bd o">'+t("dirSp")+'</span>':"")+'<br><small style="color:var(--mut)">'+esc(g.city||"")+(g.desc?" · "+esc(g.desc):"")+'</small></div></div><div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'+(g.phone?'<a class="btn" href="'+esc(safe("tel:"+g.phone))+'">'+t("dirCall")+'</a>':"")+'<button data-rq="'+esc(g.id)+'">'+t("dirReq")+'</button></div></div>').join(""):'<div class="empty">'+t("dirNone")+'</div>')+(CFG.joinUrl?'<p><a href="'+esc(safe(CFG.joinUrl))+'" target="_blank" rel="noopener">'+t("dirJoin")+' →</a></p>':"")}
 $("dir").onclick=e=>{const id=e.target.dataset.rq,g=id&&CFG.partners.find(x=>x.id===id);if(!g)return;
 const v=V(),tk=urgent(),txt=t("reqSubj")+" – "+vn(v)+" ("+fmt(v.km)+" "+t("km")+")"+(tk?" – "+tk:""),wa=(g.wa||"").replace(/\D/g,"");
-try{if(CFG.leadUrl)navigator.sendBeacon(CFG.leadUrl,JSON.stringify({partner:id,ts:Date.now()}))}catch(x){}
+try{if(supaOn())rpc("log_lead",{p_partner:id}).catch(()=>{});else if(CFG.leadUrl)navigator.sendBeacon(CFG.leadUrl,JSON.stringify({partner:id,ts:Date.now()}))}catch(x){}
 const href=wa?"https://wa.me/"+wa+"?text="+encodeURIComponent(txt):g.email?"mailto:"+g.email+"?subject="+encodeURIComponent(t("reqSubj"))+"&body="+encodeURIComponent(txt):g.phone?"tel:"+g.phone:"";
 if(!href)return;if(/^https/.test(href))window.open(href,"_blank","noopener");else location.href=href};
 
@@ -544,7 +548,8 @@ const lk=on?"":"🔒 ";$("xr").textContent=lk+t("rpT");$("syu").textContent=lk+t
 $("prb").onclick=async e=>{
 if(e.target.id==="pof"){delete S.prem;save();render();return}
 if(e.target.id!=="pac")return;const code=$("pcd").value.trim();if(!code)return;let ok=false;
-try{if(CFG.licenseUrl){const r=await fetch(CFG.licenseUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});ok=r.ok&&(await r.json()).ok===true}
+try{if(supaOn()){ok=(await rpc("verify_license",{p_code:code}))===true}
+else if(CFG.licenseUrl){const r=await fetch(CFG.licenseUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});ok=r.ok&&(await r.json()).ok===true}
 else if(/^(localhost|127\.0\.0\.1|)$/.test(location.hostname)&&code==="TEST-PREMIUM")ok=true}catch(x){}
 if(ok){S.prem={code};save();render();pmsg(t("prOk"),true)}else pmsg(t("prBad"),false)};
 $("fph2").onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;if(!prem()){fmsg(t("prLock"),false);return}
@@ -555,8 +560,12 @@ $("xr").onclick=()=>{if(!prem()){pmsg(t("prLock"),false);return}
 const L=S.logs.filter(l=>l.veh===S.sel).sort((a,b)=>a.date.localeCompare(b.date)||a.km-b.km),tot=L.reduce((s,l)=>s+(+l.cost||0),0);
 $("pr").innerHTML='<h2>'+t("rpH")+' — '+esc(vn(V()))+'</h2><p>'+fmt(V().km)+" "+t("km")+" · "+fd(today())+'</p><table><tr>'+[t("fdate"),t("cKm"),t("cTask"),t("cGar"),t("cCost",S.cur),t("cNote")].map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr>'+L.map(l=>'<tr><td>'+fd(l.date)+'</td><td>'+fmt(l.km)+'</td><td>'+esc(lab(l.task))+'</td><td>'+esc(l.garage||"")+'</td><td>'+fmt(l.cost||0)+'</td><td>'+esc(l.note||"")+(l.photo?'<br><img src="'+l.photo+'" style="max-height:110px">':"")+'</td></tr>').join("")+'</table><p><b>'+t("hsum",L.length,fmt(tot),S.cur)+'</b></p>';
 setTimeout(()=>window.print(),50)};
-async function sync(up){if(!prem()){pmsg(t("prLock"),false);return}if(!CFG.syncUrl){pmsg(t("syFail"),false);return}
-try{const u=CFG.syncUrl+(CFG.syncUrl.includes("?")?"&":"?")+"k="+encodeURIComponent(S.prem.code);
+async function sync(up){if(!prem()){pmsg(t("prLock"),false);return}if(!CFG.syncUrl&&!supaOn()){pmsg(t("syFail"),false);return}
+try{if(supaOn()){
+if(up){const c=JSON.parse(JSON.stringify(S));delete c.prem;if((await rpc("push_backup",{p_code:S.prem.code,p_data:c}))!==true)throw 0}
+else{const o=await rpc("pull_backup",{p_code:S.prem.code});if(!o||!Array.isArray(o.tasks)||!Array.isArray(o.logs))throw 0;o.prem=S.prem;S=o;mig();save();render()}
+pmsg(t("syOk"),true);return}
+const u=CFG.syncUrl+(CFG.syncUrl.includes("?")?"&":"?")+"k="+encodeURIComponent(S.prem.code);
 if(up){const r=await fetch(u,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)});if(!r.ok)throw 0}
 else{const r=await fetch(u);if(!r.ok)throw 0;const o=await r.json();if(!Array.isArray(o.tasks)||!Array.isArray(o.logs))throw 0;o.prem=S.prem;S=o;mig();save();render()}
 pmsg(t("syOk"),true)}catch(x){pmsg(t("syFail"),false)}}
